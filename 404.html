@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Berlin</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style id="attente">html{background:#000}#mot{margin:0;position:fixed;inset:0;display:grid;place-items:center;padding:32px;text-align:center;color:#f5f5f7;font:600 21px/1.4 -apple-system,system-ui,sans-serif}</style>
+</head>
+<body>
+<p id="mot" role="status">Ouverture…</p>
+<noscript>Active JavaScript dans les réglages de Safari pour ouvrir ce site.</noscript>
+<script>
+/* Le contenu (site.bin) est chiffré en AES-GCM. La clé est la fin du lien : /berlin/?CLE. On la cherche partout dans l'adresse, car les applis abîment les liens
+   (point ou astérisques collés au bout, # transformé en %23, paramètres ajoutés). La même page sert de 404.html. */
+(async () => {
+  const mot = t => { document.getElementById('mot').textContent = t; };
+  try {
+    let adresse = location.href.slice(location.origin.length); try { adresse = decodeURIComponent(adresse); } catch { }
+    const cles = (adresse.match(/[\w-]{22,}/g) || []).map(c => c.slice(0, 22)); try { const c = localStorage.getItem('cle'); if (c) cles.push(c); } catch { }
+    if (!cles.length) return mot('Il manque la fin du lien. Demande-le en entier.');
+    if (Date.now() > Date.UTC(2027, 0, 10)) return mot('Ce site est fermé.');
+    let r; for (let k = 1; ; k++) try { r = await fetch(location.pathname.startsWith('/berlin') ? '/berlin/site.bin' : 'site.bin', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); break; } catch (e) { if (k > 3) return mot('Pas de réseau. Réessaie dans un moment.'); await new Promise(f => setTimeout(f, 700 * k)); }
+    const o = new Uint8Array(await r.arrayBuffer()); let clair;
+    for (const cle of cles) try {
+      const brute = Uint8Array.from(atob(cle.replace(/-/g, '+').replace(/_/g, '/') + '=='), c => c.charCodeAt(0));
+      clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: o.subarray(0, 12) }, await crypto.subtle.importKey('raw', brute, 'AES-GCM', false, ['decrypt']), o.subarray(12));
+      try { localStorage.setItem('cle', cle); } catch { } break;
+    } catch { }
+    if (!clair) return mot('Ce lien est abîmé. Demande-le en entier.');
+    const F = JSON.parse(await new Response(new Blob([clair]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    self.FICHIERS = {}; for (const [p, t] of Object.entries(F)) if (!/^(index\.html|style\.css)$/.test(p)) FICHIERS[p] = URL.createObjectURL(new Blob([t], { type: p.endsWith('.json') ? 'application/json' : 'text/javascript' }));
+    const d = new DOMParser().parseFromString(F['index.html'], 'text/html'); d.querySelectorAll('script').forEach(s => s.remove());
+    const st = document.createElement('style'); st.textContent = F['style.css']; document.getElementById('attente').replaceWith(st); document.title = d.title; document.body.replaceChildren(...d.body.childNodes);
+    const s = document.createElement('script'); s.src = FICHIERS['js/app.js']; document.body.append(s);
+  } catch (e) { console.error(e); const m = document.getElementById('mot'); if (m) mot('Le site n’a pas pu s’ouvrir. Fais une capture de cet écran. (' + (e && e.message || e) + ')'); }
+})();
+</script>
+</body>
+</html>
