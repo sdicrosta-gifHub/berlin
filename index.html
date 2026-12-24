@@ -14,24 +14,31 @@
 </head>
 <body>
 <p id="mot" role="status">Ouverture…</p>
+<noscript>Active JavaScript dans les réglages de Safari pour ouvrir ce site.</noscript>
 <script>
-/* Le contenu (site.bin) est chiffré en AES-GCM. La clé est la fin du lien, après le #, que le navigateur n'envoie à aucun serveur. */
+/* Le contenu (site.bin) est chiffré en AES-GCM. La clé est la fin du lien : /berlin/?CLE. On la cherche partout dans l'adresse, car les applis abîment les liens
+   (point ou astérisques collés au bout, # transformé en %23, paramètres ajoutés). La même page sert de 404.html. */
 (async () => {
   const mot = t => { document.getElementById('mot').textContent = t; };
   try {
-    let cle = (location.hash.match(/^#([\w-]{22})$/) || [])[1];
-    try { cle ? localStorage.setItem('cle', cle) : cle = localStorage.getItem('cle'); } catch { }
-    if (!cle) return mot('Il manque la fin du lien. Redemande-le en entier.');
+    let adresse = location.href.slice(location.origin.length); try { adresse = decodeURIComponent(adresse); } catch { }
+    const cles = (adresse.match(/[\w-]{22,}/g) || []).map(c => c.slice(0, 22)); try { const c = localStorage.getItem('cle'); if (c) cles.push(c); } catch { }
+    if (!cles.length) return mot('Il manque la fin du lien. Demande-le en entier.');
     if (Date.now() > Date.UTC(2027, 0, 10)) return mot('Ce site est fermé.');
-    let r; for (let k = 1; ; k++) try { r = await fetch('site.bin', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); break; } catch (e) { if (k > 3) return mot('Pas de réseau. Réessaie dans un moment.'); await new Promise(f => setTimeout(f, 700 * k)); }
-    const o = new Uint8Array(await r.arrayBuffer()), brute = Uint8Array.from(atob(cle.replace(/-/g, '+').replace(/_/g, '/') + '=='), c => c.charCodeAt(0));
-    let clair; try { clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: o.subarray(0, 12) }, await crypto.subtle.importKey('raw', brute, 'AES-GCM', false, ['decrypt']), o.subarray(12)); } catch { try { localStorage.removeItem('cle'); } catch { } return mot('Ce lien n’est pas complet. Redemande-le en entier.'); }
+    let r; for (let k = 1; ; k++) try { r = await fetch(location.pathname.startsWith('/berlin') ? '/berlin/site.bin' : 'site.bin', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); break; } catch (e) { if (k > 3) return mot('Pas de réseau. Réessaie dans un moment.'); await new Promise(f => setTimeout(f, 700 * k)); }
+    const o = new Uint8Array(await r.arrayBuffer()); let clair;
+    for (const cle of cles) try {
+      const brute = Uint8Array.from(atob(cle.replace(/-/g, '+').replace(/_/g, '/') + '=='), c => c.charCodeAt(0));
+      clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: o.subarray(0, 12) }, await crypto.subtle.importKey('raw', brute, 'AES-GCM', false, ['decrypt']), o.subarray(12));
+      try { localStorage.setItem('cle', cle); } catch { } break;
+    } catch { }
+    if (!clair) return mot('Ce lien est abîmé. Demande-le en entier.');
     const F = JSON.parse(await new Response(new Blob([clair]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
     self.FICHIERS = {}; for (const [p, t] of Object.entries(F)) if (!/^(index\.html|style\.css)$/.test(p)) FICHIERS[p] = URL.createObjectURL(new Blob([t], { type: p.endsWith('.json') ? 'application/json' : 'text/javascript' }));
     const d = new DOMParser().parseFromString(F['index.html'], 'text/html'); d.querySelectorAll('script').forEach(s => s.remove());
     const st = document.createElement('style'); st.textContent = F['style.css']; document.getElementById('attente').replaceWith(st); document.title = d.title; document.body.replaceChildren(...d.body.childNodes);
     const s = document.createElement('script'); s.src = FICHIERS['js/app.js']; document.body.append(s);
-  } catch (e) { console.error(e); const m = document.getElementById('mot'); if (m) mot('Ce téléphone est trop ancien pour ce site. Essaie sur un autre.'); }
+  } catch (e) { console.error(e); const m = document.getElementById('mot'); if (m) mot('Le site n’a pas pu s’ouvrir. Fais une capture de cet écran. (' + (e && e.message || e) + ')'); }
 })();
 </script>
 </body>
